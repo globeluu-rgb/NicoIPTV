@@ -1,0 +1,168 @@
+diff --git a/app/src/main/java/es/nico/iptv/MainActivity.java b/app/src/main/java/es/nico/iptv/MainActivity.java
+index e745bd4..453bbfc 100644
+--- a/app/src/main/java/es/nico/iptv/MainActivity.java
++++ b/app/src/main/java/es/nico/iptv/MainActivity.java
+@@ -48,6 +48,7 @@ import androidx.media3.common.PlaybackException;
+ import androidx.media3.common.Player;
+ import androidx.media3.common.util.UnstableApi;
+ import androidx.media3.exoplayer.DefaultLoadControl;
++import androidx.media3.exoplayer.DefaultRenderersFactory;
+ import androidx.media3.exoplayer.ExoPlayer;
+ import androidx.media3.ui.AspectRatioFrameLayout;
+ import androidx.media3.ui.PlayerView;
+@@ -1646,7 +1647,7 @@ public class MainActivity extends Activity {
+         getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+         getWindow().getDecorView().setSystemUiVisibility(0);
+         try {
+-            player = buildStreamingPlayer();
++            player = "vod".equals(item.kind) ? buildMoviePlayer() : buildStreamingPlayer();
+         } catch (Throwable error) {
+             handlePlaybackStartFailure(item);
+             return;
+@@ -2011,8 +2012,14 @@ public class MainActivity extends Activity {
+ 
+     private void setPlaybackSpeed(float speed) {
+         if (player == null || currentItem == null || "live".equals(currentItem.kind)) return;
+-        player.setPlaybackSpeed(speed);
+-        Toast.makeText(this, "Velocidad " + (int) speed + "×", Toast.LENGTH_SHORT).show();
++        try {
++            player.setPlaybackSpeed(speed);
++            Toast.makeText(this, "Velocidad " + (int) speed + "×", Toast.LENGTH_SHORT).show();
++        } catch (Throwable error) {
++            try { player.setPlaybackSpeed(1f); } catch (Throwable ignored) { }
++            Toast.makeText(this, "Esta película no admite esa velocidad",
++                    Toast.LENGTH_LONG).show();
++        }
+     }
+ 
+     private int fullscreenResizeMode() {
+@@ -2048,6 +2055,25 @@ public class MainActivity extends Activity {
+         return new ExoPlayer.Builder(this).setLoadControl(loadControl).build();
+     }
+ 
++    /**
++     * Reproductor aislado para VOD. Las películas de alto bitrate podían llenar la memoria
++     * de algunos Fire TV al usar el búfer largo de los canales en directo. Se limita tanto
++     * el tiempo como los bytes almacenados y se permite cambiar a un decodificador compatible.
++     * El reproductor de TV en directo conserva exactamente su configuración anterior.
++     */
++    private ExoPlayer buildMoviePlayer() {
++        DefaultLoadControl movieLoadControl = new DefaultLoadControl.Builder()
++                .setBufferDurationsMs(3000, 12000, 1000, 1800)
++                .setTargetBufferBytes(14 * 1024 * 1024)
++                .setBackBuffer(0, false)
++                .build();
++        DefaultRenderersFactory movieRenderers = new DefaultRenderersFactory(this)
++                .setEnableDecoderFallback(true);
++        return new ExoPlayer.Builder(this, movieRenderers)
++                .setLoadControl(movieLoadControl)
++                .build();
++    }
++
+     private void resetLiveWatchdog() {
+         long now = SystemClock.elapsedRealtime();
+         liveLastPositionMs = -1L;
+diff --git a/app/build.gradle b/app/build.gradle
+index 89f1e39..efc9cb7 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -3,7 +3,7 @@ android {
+  namespace 'es.nico.iptv'
+  compileSdk 35
+  buildToolsVersion '35.0.0'
+- defaultConfig { applicationId 'es.nico.iptv'; minSdk 23; targetSdk 35; versionCode 26; versionName '0.26.0' }
++ defaultConfig { applicationId 'es.nico.iptv'; minSdk 23; targetSdk 35; versionCode 27; versionName '0.27.0' }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  signingConfigs {
+   release {
+diff --git a/app/src/main/java/es/nico/iptv/AppUpdater.java b/app/src/main/java/es/nico/iptv/AppUpdater.java
+index b7a176f..e04a00c 100644
+--- a/app/src/main/java/es/nico/iptv/AppUpdater.java
++++ b/app/src/main/java/es/nico/iptv/AppUpdater.java
+@@ -22,12 +22,12 @@ import java.util.List;
+ import java.util.concurrent.Executor;
+ 
+ final class AppUpdater {
+-    static final String APP_VERSION = "0.26.0";
++    static final String APP_VERSION = "0.27.0";
+     private static final String LATEST_RELEASE_API =
+             "https://api.github.com/repos/globeluu-rgb/NicoIPTV/releases/latest";
+     private static final String RELEASES_API =
+             "https://api.github.com/repos/globeluu-rgb/NicoIPTV/releases?per_page=50";
+-    private static final String USER_AGENT = "NicoIPTV-Android/0.26";
++    private static final String USER_AGENT = "NicoIPTV-Android/0.27";
+ 
+     static final class Release {
+         final String version;
+diff --git a/app/src/main/java/es/nico/iptv/XtreamClient.java b/app/src/main/java/es/nico/iptv/XtreamClient.java
+index 73bb195..bc40abe 100644
+--- a/app/src/main/java/es/nico/iptv/XtreamClient.java
++++ b/app/src/main/java/es/nico/iptv/XtreamClient.java
+@@ -274,7 +274,7 @@ final class XtreamClient {
+         HttpURLConnection connection = (HttpURLConnection) new URL(url.toString()).openConnection();
+         connection.setConnectTimeout(15000);
+         connection.setReadTimeout(30000);
+-        connection.setRequestProperty("User-Agent", "NicoIPTV/0.26");
++        connection.setRequestProperty("User-Agent", "NicoIPTV/0.27");
+         connection.setRequestProperty("Accept", "application/json");
+         if (!base.equals(server)) connection.setRequestProperty("Host", originalAuthority());
+         try {
+@@ -344,7 +344,7 @@ final class XtreamClient {
+                 connection.setConnectTimeout(8000);
+                 connection.setReadTimeout(10000);
+                 connection.setRequestProperty("Accept", "application/dns-json");
+-                connection.setRequestProperty("User-Agent", "NicoIPTV/0.26");
++                connection.setRequestProperty("User-Agent", "NicoIPTV/0.27");
+                 if (connection.getResponseCode() != 200) continue;
+                 String json;
+                 try (InputStream input = connection.getInputStream();
+@@ -405,7 +405,7 @@ final class XtreamClient {
+         connection.setConnectTimeout(10000);
+         connection.setReadTimeout(15000);
+         connection.setInstanceFollowRedirects(true);
+-        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) NicoIPTV/0.26");
++        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) NicoIPTV/0.27");
+         connection.setRequestProperty("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8");
+         connection.setRequestProperty("Referer", server + "/");
+         connection.setRequestProperty("Connection", "keep-alive");
+diff --git a/README.md b/README.md
+index 17f7197..91972a9 100644
+--- a/README.md
++++ b/README.md
+@@ -1,4 +1,4 @@
+-# NICO IPTV 0.26 — cliente Xtream para Android y Fire TV
++# NICO IPTV 0.27 — cliente Xtream para Android y Fire TV
+ 
+ Aplicación Android nativa para teléfono, tablet, Android TV y Fire TV con Fire OS.
+ Requiere Android 6.0 o posterior. No funciona en dispositivos que utilicen Vega OS.
+@@ -38,14 +38,14 @@ contenido propio o a un servicio autorizado que proporcione credenciales Xtream.
+ 
+ ## Instalar
+ 
+-En Android, abre `NicoIPTV-0.26.apk` y concede al gestor de archivos permiso para
++En Android, abre `NicoIPTV-0.27.apk` y concede al gestor de archivos permiso para
+ instalar aplicaciones si el sistema lo solicita.
+ 
+ En Fire TV con Fire OS, se puede transferir el APK con un gestor autorizado o instalarlo
+ mediante Android Debug Bridge:
+ 
+     adb connect DIRECCION_IP_DEL_FIRE_TV:5555
+-    adb install -r NicoIPTV-0.26.apk
++    adb install -r NicoIPTV-0.27.apk
+ 
+ Para comprobar actualizaciones desde la aplicación, entra en `⚙ Ajustes` desde la
+ pantalla de cuentas o desde la pantalla principal y pulsa `Buscar actualización`. La primera vez, Android o Fire TV
+diff --git a/NicoIPTV-0.27/CAMBIOS_0.27.md b/CAMBIOS_0.27.md
+new file mode 100644
+index 0000000..c66d244
+--- /dev/null
++++ b/CAMBIOS_0.27.md
+@@ -0,0 +1,7 @@
++# NICO IPTV 0.27
++
++- Corrige cierres al comenzar películas de alto bitrate o 4K en dispositivos con poca memoria.
++- Las películas usan un reproductor VOD aislado, con búfer limitado a 14 MB.
++- Activa un decodificador alternativo cuando el principal del dispositivo no admite el formato.
++- Evita que una velocidad no compatible cierre el reproductor y vuelve de forma segura a 1×.
++- TV en directo no se ha modificado: conserva su reproductor, búfer, recuperación y pantalla completa de la versión 0.26.
+
