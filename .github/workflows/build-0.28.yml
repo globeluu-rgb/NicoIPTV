@@ -1,0 +1,41 @@
+name: Build NICO IPTV 0.28
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/build-0.28.yml'
+      - '.github/workflows/NicoIPTV-0.28.patch'
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Prepare source
+        run: |
+          curl -L --fail -o source.zip https://github.com/globeluu-rgb/NicoIPTV/releases/download/0.27.0/NicoIPTV-0.27-codigo.zip
+          unzip -q source.zip -d project
+          cd project
+          patch -p1 < ../.github/workflows/NicoIPTV-0.28.patch
+          cd ..
+          chmod +x project/gradlew
+          sed -i '/signingConfig signingConfigs.release/d' project/app/build.gradle
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Build unsigned APK
+        working-directory: project
+        run: ./gradlew assembleRelease
+      - name: Package source
+        run: |
+          cd project
+          zip -qr ../NicoIPTV-0.28-codigo.zip . -x '.gradle/*' 'app/build/*' 'local.properties'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: NicoIPTV-0.28-build
+          path: |
+            project/app/build/outputs/apk/release/app-release-unsigned.apk
+            NicoIPTV-0.28-codigo.zip
+          if-no-files-found: error

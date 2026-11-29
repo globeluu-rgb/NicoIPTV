@@ -1,0 +1,130 @@
+diff --git a/CAMBIOS_0.28.md b/CAMBIOS_0.28.md
+new file mode 100644
+index 0000000..ad88041
+--- /dev/null
++++ b/CAMBIOS_0.28.md
+@@ -0,0 +1,7 @@
++# NICO IPTV 0.28
++
++- Corrige la actualización que fallaba al pasar desde las versiones 0.25 y 0.26.
++- El APK se alinea antes de firmarlo y conserva la misma firma estable de NICO IPTV.
++- Mantiene el paquete `es.nico.iptv` y usa `versionCode 28`, por lo que se instala encima sin borrar cuentas ni favoritos.
++- Refuerza la apertura del instalador en Android y Fire TV mediante `ACTION_INSTALL_PACKAGE`, con alternativa compatible para dispositivos antiguos.
++- No modifica el funcionamiento de TV en directo.
+diff --git a/README.md b/README.md
+index 91972a9..c45f4d5 100644
+--- a/README.md
++++ b/README.md
+@@ -1,4 +1,4 @@
+-# NICO IPTV 0.27 — cliente Xtream para Android y Fire TV
++# NICO IPTV 0.28 — cliente Xtream para Android y Fire TV
+ 
+ Aplicación Android nativa para teléfono, tablet, Android TV y Fire TV con Fire OS.
+ Requiere Android 6.0 o posterior. No funciona en dispositivos que utilicen Vega OS.
+@@ -38,14 +38,14 @@ contenido propio o a un servicio autorizado que proporcione credenciales Xtream.
+ 
+ ## Instalar
+ 
+-En Android, abre `NicoIPTV-0.27.apk` y concede al gestor de archivos permiso para
++En Android, abre `NicoIPTV-0.28.apk` y concede al gestor de archivos permiso para
+ instalar aplicaciones si el sistema lo solicita.
+ 
+ En Fire TV con Fire OS, se puede transferir el APK con un gestor autorizado o instalarlo
+ mediante Android Debug Bridge:
+ 
+     adb connect DIRECCION_IP_DEL_FIRE_TV:5555
+-    adb install -r NicoIPTV-0.27.apk
++    adb install -r NicoIPTV-0.28.apk
+ 
+ Para comprobar actualizaciones desde la aplicación, entra en `⚙ Ajustes` desde la
+ pantalla de cuentas o desde la pantalla principal y pulsa `Buscar actualización`. La primera vez, Android o Fire TV
+diff --git a/app/build.gradle b/app/build.gradle
+index efc9cb7..c017f6e 100644
+--- a/app/build.gradle
++++ b/app/build.gradle
+@@ -3,7 +3,7 @@ android {
+  namespace 'es.nico.iptv'
+  compileSdk 35
+  buildToolsVersion '35.0.0'
+- defaultConfig { applicationId 'es.nico.iptv'; minSdk 23; targetSdk 35; versionCode 27; versionName '0.27.0' }
++ defaultConfig { applicationId 'es.nico.iptv'; minSdk 23; targetSdk 35; versionCode 28; versionName '0.28.0' }
+  compileOptions { sourceCompatibility JavaVersion.VERSION_17; targetCompatibility JavaVersion.VERSION_17 }
+  signingConfigs {
+   release {
+diff --git a/app/src/main/java/es/nico/iptv/AppUpdater.java b/app/src/main/java/es/nico/iptv/AppUpdater.java
+index e04a00c..26208ba 100644
+--- a/app/src/main/java/es/nico/iptv/AppUpdater.java
++++ b/app/src/main/java/es/nico/iptv/AppUpdater.java
+@@ -1,6 +1,7 @@
+ package es.nico.iptv;
+ 
+ import android.app.Activity;
++import android.content.ClipData;
+ import android.content.Intent;
+ import android.net.Uri;
+ import android.os.Build;
+@@ -22,12 +23,12 @@ import java.util.List;
+ import java.util.concurrent.Executor;
+ 
+ final class AppUpdater {
+-    static final String APP_VERSION = "0.27.0";
++    static final String APP_VERSION = "0.28.0";
+     private static final String LATEST_RELEASE_API =
+             "https://api.github.com/repos/globeluu-rgb/NicoIPTV/releases/latest";
+     private static final String RELEASES_API =
+             "https://api.github.com/repos/globeluu-rgb/NicoIPTV/releases?per_page=50";
+-    private static final String USER_AGENT = "NicoIPTV-Android/0.27";
++    private static final String USER_AGENT = "NicoIPTV-Android/0.28";
+ 
+     static final class Release {
+         final String version;
+@@ -168,9 +169,16 @@ final class AppUpdater {
+                     .remove("pending_update_apk").apply();
+             Uri uri = FileProvider.getUriForFile(activity,
+                     activity.getPackageName() + ".fileprovider", apk);
+-            Intent installer = new Intent(Intent.ACTION_VIEW)
+-                    .setDataAndType(uri, "application/vnd.android.package-archive")
++            Intent installer = new Intent(Intent.ACTION_INSTALL_PACKAGE)
++                    .setData(uri)
++                    .setClipData(ClipData.newRawUri("NICO IPTV update", uri))
+                     .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
++            if (installer.resolveActivity(activity.getPackageManager()) == null) {
++                installer = new Intent(Intent.ACTION_VIEW)
++                        .setDataAndType(uri, "application/vnd.android.package-archive")
++                        .setClipData(ClipData.newRawUri("NICO IPTV update", uri))
++                        .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
++            }
+             activity.startActivity(installer);
+             callback.onStatus("Se ha abierto el instalador de Android.", false);
+         } catch (Exception error) {
+diff --git a/app/src/main/java/es/nico/iptv/XtreamClient.java b/app/src/main/java/es/nico/iptv/XtreamClient.java
+index bc40abe..ebf07c0 100644
+--- a/app/src/main/java/es/nico/iptv/XtreamClient.java
++++ b/app/src/main/java/es/nico/iptv/XtreamClient.java
+@@ -274,7 +274,7 @@ final class XtreamClient {
+         HttpURLConnection connection = (HttpURLConnection) new URL(url.toString()).openConnection();
+         connection.setConnectTimeout(15000);
+         connection.setReadTimeout(30000);
+-        connection.setRequestProperty("User-Agent", "NicoIPTV/0.27");
++        connection.setRequestProperty("User-Agent", "NicoIPTV/0.28");
+         connection.setRequestProperty("Accept", "application/json");
+         if (!base.equals(server)) connection.setRequestProperty("Host", originalAuthority());
+         try {
+@@ -344,7 +344,7 @@ final class XtreamClient {
+                 connection.setConnectTimeout(8000);
+                 connection.setReadTimeout(10000);
+                 connection.setRequestProperty("Accept", "application/dns-json");
+-                connection.setRequestProperty("User-Agent", "NicoIPTV/0.27");
++                connection.setRequestProperty("User-Agent", "NicoIPTV/0.28");
+                 if (connection.getResponseCode() != 200) continue;
+                 String json;
+                 try (InputStream input = connection.getInputStream();
+@@ -405,7 +405,7 @@ final class XtreamClient {
+         connection.setConnectTimeout(10000);
+         connection.setReadTimeout(15000);
+         connection.setInstanceFollowRedirects(true);
+-        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) NicoIPTV/0.27");
++        connection.setRequestProperty("User-Agent", "Mozilla/5.0 (Android) NicoIPTV/0.28");
+         connection.setRequestProperty("Accept", "image/avif,image/webp,image/png,image/jpeg,image/*,*/*;q=0.8");
+         connection.setRequestProperty("Referer", server + "/");
+         connection.setRequestProperty("Connection", "keep-alive");
